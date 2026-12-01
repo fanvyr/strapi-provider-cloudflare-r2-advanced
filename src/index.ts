@@ -700,7 +700,6 @@ const provider = {
         const folder = key.slice(0, Math.max(0, key.lastIndexOf('/')));
         file.path = `r2://${encodeURIComponent(bucket)}/${folder}`;
         await uploadCore(file, {}, { bucketKey: bucket, bucketName, key });
-        (globalThis as any).strapi?.log.info(`[R2] Replaced "${file.name}" at ${bucketName}/${key}`);
       },
 
       async replaceStream(file: StrapiR2.File, oldFile: StrapiR2.File) {
