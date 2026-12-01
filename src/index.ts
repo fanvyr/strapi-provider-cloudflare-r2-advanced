@@ -296,16 +296,17 @@ const provider = {
 
     const uploadCore = async (
       file: StrapiR2.File,
-      customParams: Partial<PutObjectCommandInput> = {}
+      customParams: Partial<PutObjectCommandInput> = {},
+      destination?: { bucketKey: string; bucketName: string; key: string }
     ): Promise<void> => {
       const effectivePath = (file as any)._replaceOriginalFolder || file.path;
 
-      const bucketInfo = getBucketInfo(file, config);
+      const bucketInfo = destination || getBucketInfo(file, config);
 
       // Temporarily inject effectivePath for key calculation
       const originalPathBackup = file.path;
       (file as any).path = effectivePath;
-      const Key = getFileKeyForUpload(file);
+      const Key = destination ? destination.key : getFileKeyForUpload(file);
       file.path = originalPathBackup;
 
       const body =
@@ -667,36 +668,22 @@ const provider = {
       },
 
       /**
-       * Replace an existing file (Media Library action). DOES NOT WORK - THÄÄNNKS @STRAPI! 
-       * Steps:
-       * 1) Delete existing file + its formats.
-       * 2) Reconstruct original folder path from provider_metadata.key.
-       * 3) Upload new file into same folder.
+       * Replace one object using the old file's stored location.
+       * Strapi replaces, uploads and deletes image formats separately.
        */
-      async replace(file: StrapiR2.File, customParams: Partial<PutObjectCommandInput> = {}) {
-        
-
-        // 1. Remove old file(s)
-        await this.delete(file, customParams);
-
-        const oldMeta = file.provider_metadata;
-        if (!oldMeta || !oldMeta.key) {
-          throw new Error("[R2] Cannot replace: provider_metadata.key missing.");
+      async replace(newFile: StrapiR2.File, oldFile: StrapiR2.File) {
+        const { bucket, key } = oldFile?.provider_metadata || {};
+        if (typeof bucket !== 'string' || !bucket || typeof key !== 'string' || !key) {
+          throw new Error('[R2] Cannot replace: oldFile.provider_metadata.bucket/key missing.');
         }
+        const bucketName = config.buckets?.[bucket];
+        if (!bucketName) throw new Error(`[R2] Cannot replace: unknown bucket '${bucket}'.`);
 
-        const oldKey = oldMeta.key;
-        const lastSlash = oldKey.lastIndexOf("/");
-        const originalFolder = lastSlash >= 0 ? oldKey.slice(0, lastSlash) : "";
+        await uploadCore(newFile, {}, { bucketKey: bucket, bucketName, key });
+      },
 
-        
-
-        // Apply fix — make Strapi-admin replacement consistent
-        file.path = `bucket:${oldMeta.bucket}:${originalFolder}`;
-        (file as any)._replaceOriginalFolder = originalFolder;
-
-
-        // console.log("[R2-ADVANCED] Calling uploadCore() for replacement…");
-        await uploadCore(file, customParams);
+      async replaceStream(newFile: StrapiR2.File, oldFile: StrapiR2.File) {
+        await this.replace(newFile, oldFile);
       }
     };
   }
