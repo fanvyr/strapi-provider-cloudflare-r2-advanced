@@ -46,33 +46,24 @@ it.each(['replace', 'replaceStream'])(
     old.formats = { thumbnail: stored('old/tenant/thumbnail.pdf') };
     const snapshot = JSON.stringify(old);
     const next = file({ path: 'bucket:public:wrong' });
-    if (method === 'replaceStream') next.stream = Readable.from(['new']);
+    if (method === 'replaceStream') {
+      next.stream = Readable.from(['new']);
+      delete next.buffer;
+    }
     await provider[method](next, old);
+    expect(Upload).toHaveBeenCalledTimes(1);
     expect(params()).toMatchObject({
       Bucket: 'private-bucket',
       Key: old.provider_metadata.key
     });
     expect(params().Body).toEqual(next.stream || next.buffer);
+    expect(next.path).toBe('bucket:public:wrong');
     expect(next.provider_metadata).toEqual(old.provider_metadata);
     expect(new URL(next.url).pathname).toBe('/private-bucket/old/tenant/original.pdf');
     expect(JSON.stringify(old)).toBe(snapshot);
     expect(send).not.toHaveBeenCalled();
   }
 );
-
-it.each([
-  ['original.pdf', 'thumbnail_original.pdf'],
-  ['old/tenant/original.pdf', 'old/tenant/thumbnail_original.pdf']
-])('routes new formats beside %s before replacement completes', async (key, variantKey) => {
-  const next = file();
-  const pending = provider.replaceStream(next, stored(key));
-  const thumbnail = file({ hash: 'thumbnail_original', path: next.path });
-  await Promise.all([pending, provider.upload(thumbnail)]);
-  expect(thumbnail.provider_metadata).toMatchObject({
-    bucket: 'private',
-    key: variantKey
-  });
-});
 
 it('preserves the public URL', async () => {
   const old = file({

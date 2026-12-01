@@ -92,14 +92,6 @@ const trimLeadingSlash = (value?: string | null): string =>
  */
 const parseBucketFromPath = (path?: string | null) => {
   if (!path || typeof path !== 'string') return null;
-  const absoluteMatch = path.match(/^r2:\/\/([^/]+)\/(.*)$/);
-  if (absoluteMatch) {
-    return {
-      bucketKey: decodeURIComponent(absoluteMatch[1]),
-      actualPath: absoluteMatch[2],
-      absolute: true
-    };
-  }
   const bucketMatch = path.match(/^bucket:([^:]+):(.+)$/);
   if (!bucketMatch) return null;
 
@@ -191,10 +183,6 @@ const getBucketInfo = (
       bucketKey: pathInfo.bucketKey,
       bucketName: buckets[pathInfo.bucketKey]
     };
-  }
-
-  if (pathInfo?.absolute) {
-    throw new Error(`[R2] Unknown bucket '${pathInfo.bucketKey}' in replacement path.`);
   }
 
   // 2) Default bucket
@@ -302,10 +290,6 @@ const provider = {
     const filePrefix = rootPath ? `${trimSlash(rootPath)}/` : '';
 
     const getFileKeyForUpload = (file: StrapiR2.File): string => {
-      const location = parseBucketFromPath(file.path);
-      if (location?.absolute) {
-        return `${location.actualPath ? `${location.actualPath}/` : ''}${file.hash}${file.ext}`;
-      }
       const key = getObjectKey(file, config);
       return `${filePrefix}${key}`;
     };
@@ -685,9 +669,9 @@ const provider = {
 
       /**
        * Replace one object using the old file's stored location.
-       * Strapi manages replacement and deletion of image formats separately.
+       * Strapi replaces, uploads and deletes image formats separately.
        */
-      async replace(file: StrapiR2.File, oldFile: StrapiR2.File) {
+      async replace(newFile: StrapiR2.File, oldFile: StrapiR2.File) {
         const { bucket, key } = oldFile?.provider_metadata || {};
         if (typeof bucket !== 'string' || !bucket || typeof key !== 'string' || !key) {
           throw new Error('[R2] Cannot replace: oldFile.provider_metadata.bucket/key missing.');
@@ -695,15 +679,11 @@ const provider = {
         const bucketName = config.buckets?.[bucket];
         if (!bucketName) throw new Error(`[R2] Cannot replace: unknown bucket '${bucket}'.`);
 
-        // Strapi generates new formats while replacement is pending; they inherit path.
-        // An absolute path retains the stored directory even after rootPath/pool changes.
-        const folder = key.slice(0, Math.max(0, key.lastIndexOf('/')));
-        file.path = `r2://${encodeURIComponent(bucket)}/${folder}`;
-        await uploadCore(file, {}, { bucketKey: bucket, bucketName, key });
+        await uploadCore(newFile, {}, { bucketKey: bucket, bucketName, key });
       },
 
-      async replaceStream(file: StrapiR2.File, oldFile: StrapiR2.File) {
-        await this.replace(file, oldFile);
+      async replaceStream(newFile: StrapiR2.File, oldFile: StrapiR2.File) {
+        await this.replace(newFile, oldFile);
       }
     };
   }
