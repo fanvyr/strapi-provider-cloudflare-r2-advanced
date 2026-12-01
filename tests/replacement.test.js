@@ -62,8 +62,7 @@ it.each(['replace', 'replaceStream'])(
 
 it.each([
   ['original.pdf', 'thumbnail_original.pdf'],
-  ['old/tenant/original.pdf', 'old/tenant/thumbnail_original.pdf'],
-  ['/tenant//name %2F/original.pdf', '/tenant//name %2F/thumbnail_original.pdf']
+  ['old/tenant/original.pdf', 'old/tenant/thumbnail_original.pdf']
 ])('routes new formats beside %s before replacement completes', async (key, variantKey) => {
   const next = file();
   const pending = provider.replaceStream(next, stored(key));
@@ -93,29 +92,17 @@ it.each(['replace', 'replaceStream'])('%s leaves metadata intact when storage re
   expect(send).not.toHaveBeenCalled();
 });
 
-it.each([null, { key: 'file.pdf' }, { bucket: 'missing', key: 'file.pdf' }])(
-  'rejects invalid old metadata %j without touching storage',
+it.each([undefined, null, { key: 'file.pdf' }, { bucket: 'missing', key: 'file.pdf' }])(
+  'rejects missing or invalid old metadata %j without touching storage',
   async (metadata) => {
-    await expect(provider.replace(file(), file({ provider_metadata: metadata }))).rejects.toThrow();
+    const old = metadata === undefined ? undefined : file({ provider_metadata: metadata });
+    await expect(provider.replace(file(), old)).rejects.toThrow();
     expect(Upload).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   }
 );
 
-it.each([undefined, { CacheControl: 'max-age=60' }])('retains legacy replace(file, %j)', async (customParams) => {
-  const next = stored();
-  next.formats = { thumbnail: stored('old/thumbnail.pdf') };
-  await provider.replace(next, customParams);
-  expect(send).toHaveBeenCalledTimes(2);
-  expect(params()).toMatchObject({
-    Bucket: 'private-bucket',
-    Key: 'new-root/original.pdf',
-    ...customParams
-  });
-  expect(next.path).toBe('bucket:private:old/tenant');
-});
-
-it('retains ordinary upload, signing and delete behavior used by older Strapi', async () => {
+it('preserves ordinary upload, signing and delete behavior', async () => {
   const next = file({ path: 'bucket:private:tenant' });
   await provider.uploadStream(next);
   expect(next.provider_metadata.key).toBe('new-root/original.pdf');

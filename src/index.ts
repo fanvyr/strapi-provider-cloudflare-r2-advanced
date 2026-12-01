@@ -1,4 +1,5 @@
 import type { ReadStream } from 'node:fs';
+import { getOr } from 'lodash/fp';
 import {
   S3Client,
   S3ClientConfig,
@@ -156,9 +157,9 @@ const getConfig = (initOptions: StrapiR2.InitOptions): StrapiR2.DefaultOptions =
   }
 
   // Default ACL if not set
-  if (config.params.ACL === undefined) {
-    config.params.ACL = ObjectCannedACL.public_read;
-  }
+  config.params.ACL = getOr(ObjectCannedACL.public_read, ['params', 'ACL'], config) as
+    | ObjectCannedACL
+    | string;
 
   // Reasonable defaults for our advanced options
   config.buckets = config.buckets || {};
@@ -264,7 +265,7 @@ const buildFileUrl = async (args: {
   if (isPrivate) {
     const command = new GetObjectCommand({
       Bucket: bucketName,
-      Key: key
+      Key: cleanKey
     });
 
     const signedUrl = await getSignedUrl(s3Client, command, {
@@ -374,21 +375,6 @@ const provider = {
         key: Key,
         isPrivate: isPrivateBucket
       };
-    };
-
-    const replaceFile = async (file: StrapiR2.File, oldFile: StrapiR2.File): Promise<void> => {
-      const { bucket, key } = oldFile?.provider_metadata || {};
-      if (typeof bucket !== 'string' || !bucket || typeof key !== 'string' || !key) {
-        throw new Error('[R2] Cannot replace: oldFile.provider_metadata.bucket/key missing.');
-      }
-      const bucketName = config.buckets?.[bucket];
-      if (!bucketName) throw new Error(`[R2] Cannot replace: unknown bucket '${bucket}'.`);
-
-      // Strapi generates new formats while replacement is pending; they inherit path.
-      // An absolute path retains the stored directory even after rootPath/pool changes.
-      const folder = key.slice(0, Math.max(0, key.lastIndexOf('/')));
-      file.path = `r2://${encodeURIComponent(bucket)}/${folder}`;
-      await uploadCore(file, {}, { bucketKey: bucket, bucketName, key });
     };
 
     return {
@@ -698,40 +684,27 @@ const provider = {
       },
 
       /**
-       * Strapi supplies (newFile, oldFile); retain legacy (file, customParams) calls.
+       * Replace one object using the old file's stored location.
+       * Strapi manages replacement and deletion of image formats separately.
        */
-      async replace(file: StrapiR2.File, oldFileOrParams: StrapiR2.File | Partial<PutObjectCommandInput> = {}) {
-        if ('provider_metadata' in oldFileOrParams || 'hash' in oldFileOrParams) {
-          // Strapi manages formats separately; overwrite only this object.
-          return replaceFile(file, oldFileOrParams as StrapiR2.File);
+      async replace(file: StrapiR2.File, oldFile: StrapiR2.File) {
+        const { bucket, key } = oldFile?.provider_metadata || {};
+        if (typeof bucket !== 'string' || !bucket || typeof key !== 'string' || !key) {
+          throw new Error('[R2] Cannot replace: oldFile.provider_metadata.bucket/key missing.');
         }
-        const customParams = oldFileOrParams as Partial<PutObjectCommandInput>;
+        const bucketName = config.buckets?.[bucket];
+        if (!bucketName) throw new Error(`[R2] Cannot replace: unknown bucket '${bucket}'.`);
 
-        // 1. Remove old file(s)
-        await this.delete(file, customParams);
-
-        const oldMeta = file.provider_metadata;
-        if (!oldMeta || !oldMeta.key) {
-          throw new Error("[R2] Cannot replace: provider_metadata.key missing.");
-        }
-
-        const oldKey = oldMeta.key;
-        const lastSlash = oldKey.lastIndexOf("/");
-        const originalFolder = lastSlash >= 0 ? oldKey.slice(0, lastSlash) : "";
-
-        
-
-        // Apply fix — make Strapi-admin replacement consistent
-        file.path = `bucket:${oldMeta.bucket}:${originalFolder}`;
-        (file as any)._replaceOriginalFolder = originalFolder;
-
-
-        // console.log("[R2-ADVANCED] Calling uploadCore() for replacement…");
-        await uploadCore(file, customParams);
+        // Strapi generates new formats while replacement is pending; they inherit path.
+        // An absolute path retains the stored directory even after rootPath/pool changes.
+        const folder = key.slice(0, Math.max(0, key.lastIndexOf('/')));
+        file.path = `r2://${encodeURIComponent(bucket)}/${folder}`;
+        await uploadCore(file, {}, { bucketKey: bucket, bucketName, key });
+        (globalThis as any).strapi?.log.info(`[R2] Replaced "${file.name}" at ${bucketName}/${key}`);
       },
 
       async replaceStream(file: StrapiR2.File, oldFile: StrapiR2.File) {
-        await replaceFile(file, oldFile);
+        await this.replace(file, oldFile);
       }
     };
   }
