@@ -679,6 +679,12 @@ const provider = {
         const bucketName = config.buckets?.[bucket];
         if (!bucketName) throw new Error(`[R2] Cannot replace: unknown bucket '${bucket}'.`);
 
+        // Strapi copies path to new formats before replacement finishes.
+        // Remove rootPath here because ordinary uploads add it back.
+        const prefix = key.slice(0, key.lastIndexOf('/') + 1);
+        const relativePrefix = prefix.startsWith(filePrefix) ? prefix.slice(filePrefix.length) : prefix;
+        newFile.path = `bucket:${bucket}:${relativePrefix.slice(0, -1) || '/'}`;
+
         await uploadCore(newFile, {}, { bucketKey: bucket, bucketName, key });
       },
 
