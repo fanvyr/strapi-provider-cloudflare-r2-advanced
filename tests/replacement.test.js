@@ -57,13 +57,49 @@ it.each(['replace', 'replaceStream'])(
       Key: old.provider_metadata.key
     });
     expect(params().Body).toEqual(next.stream || next.buffer);
-    expect(next.path).toBe('bucket:public:wrong');
+    expect(next.path).toBe('bucket:private:old/tenant');
     expect(next.provider_metadata).toEqual(old.provider_metadata);
     expect(new URL(next.url).pathname).toBe('/private-bucket/old/tenant/original.pdf');
     expect(JSON.stringify(old)).toBe(snapshot);
     expect(send).not.toHaveBeenCalled();
   }
 );
+
+it.each([
+  ['original.png', {}, 'thumbnail_original.png'],
+  ['tenant/original.png', {}, 'tenant/thumbnail_original.png'],
+  ['uploads/original.png', { rootPath: 'uploads' }, 'uploads/thumbnail_original.png'],
+  ['uploads/tenant/original.png', { rootPath: 'uploads' }, 'uploads/tenant/thumbnail_original.png'],
+  ['uploads/original.png', { rootPath: 'uploads', pool: true }, 'uploads/thumbnail_original.png']
+])('keeps a new thumbnail private for %s with %j', async (key, options, thumbnailKey) => {
+  provider = factory.init({
+    endpoint: 'https://storage.example.test',
+    forcePathStyle: true,
+    region: 'auto',
+    accessKeyId: 'test',
+    secretAccessKey: 'test',
+    buckets: { public: 'public-bucket', private: 'private-bucket' },
+    publicDomains: { public: 'https://cdn.example.test' },
+    ...options
+  });
+  const next = file({ name: 'original.png', ext: '.png', mime: 'image/png' });
+  const pending = provider.replaceStream(next, stored(key));
+  // Strapi generates new formats while replacement is pending and copies path.
+  const thumbnail = file({
+    name: 'thumbnail_original.png',
+    hash: 'thumbnail_original',
+    ext: next.ext,
+    mime: next.mime,
+    path: next.path
+  });
+  await Promise.all([pending, provider.upload(thumbnail)]);
+  expect(params()).toMatchObject({ Bucket: 'private-bucket', Key: thumbnailKey });
+  expect(thumbnail.provider_metadata).toMatchObject({
+    bucket: 'private',
+    key: thumbnailKey,
+    isPrivate: true
+  });
+});
 
 it('preserves the public URL', async () => {
   const old = file({
