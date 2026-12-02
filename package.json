@@ -46,6 +46,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/fanvyr/strapi-provider-cloudflare-r2-advanced.git"
+    "url": "git+https://github.com/fanvyr/strapi-provider-cloudflare-r2-advanced.git"
   }
 }
